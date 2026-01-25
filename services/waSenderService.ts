@@ -188,14 +188,50 @@ class WaSenderService {
     return [];
   }
 
-  async getChats(): Promise<Chat[]> {
-    // The API doesn't support "Get Chats" with messages directly.
-    // We will simulate this by fetching contacts and converting them to Chats.
-    // In a real app, you'd likely fetch messages for the active chat separately.
-    const contacts = await this.getContacts();
+  async getMessageLogs(sessionId: string): Promise<any[]> {
+    try {
+      const res = await fetch(`${this.config.baseUrl}/whatsapp-sessions/${sessionId}/message-logs`, {
+        headers: this.headers
+      });
+      if (res.ok) {
+        // According to docs, returns paginated list. Assuming we get { data: [...] } or [...]
+        const json = await res.json();
+        return Array.isArray(json) ? json : (json.data || []);
+      }
+    } catch (e) {
+      console.error(`Error fetching logs for session ${sessionId}`, e);
+    }
+    return [];
+  }
 
-    if (contacts.length === 0 && !this.config.token) {
-        // Return mocks if no token to allow UI testing
+  async decryptMedia(mediaKey: string, url: string): Promise<string | null> {
+    try {
+        const res = await fetch(`${this.config.baseUrl}/decrypt-media`, {
+            method: 'POST',
+            headers: this.headers,
+            body: JSON.stringify({ mediaKey, url })
+        });
+        if (res.ok) {
+            const data = await res.json();
+            return data.publicUrl || null;
+        }
+    } catch (e) {
+        console.error("Error decrypting media", e);
+    }
+    return null;
+  }
+
+  async getChats(): Promise<Chat[]> {
+    // 1. Fetch Contacts (names/avatars)
+    const contacts = await this.getContacts();
+    const contactMap = new Map(contacts.map((c: any) => [c.phone_number, c]));
+
+    // 2. Fetch Sessions
+    const sessions = await this.getSessions();
+    const connectedSessions = sessions.filter(s => s.status === 'connected');
+
+    if (connectedSessions.length === 0 && contacts.length === 0 && !this.config.token) {
+        // Mock data if no API
         return [
             {
                 id: 'c1',
@@ -211,35 +247,123 @@ class WaSenderService {
                   { id: 'm2', sender: 'Me', senderName: 'Me', text: 'Hello Alex! How can I help?', timestamp: '10:32 AM', isMe: true, status: 'read' },
                   { id: 'm3', sender: 'Alex', senderName: 'Alex Johnson', text: 'When will my order arrive?', timestamp: '10:45 AM', isMe: false, status: 'delivered' },
                 ]
-              },
-              {
-                id: 'c2',
-                name: 'Sarah Parker',
-                lastMessage: 'Thanks for the quick fix!',
-                timestamp: '9:20 AM',
-                unreadCount: 0,
-                avatar: 'https://picsum.photos/seed/sarah/200',
-                status: 'away',
-                tags: ['support'],
-                messages: [
-                  { id: 'm4', sender: 'Sarah', senderName: 'Sarah Parker', text: 'I have a problem with my login.', timestamp: '9:00 AM', isMe: false, status: 'read' },
-                  { id: 'm5', sender: 'Me', senderName: 'Me', text: 'I have reset it for you.', timestamp: '9:15 AM', isMe: true, status: 'read' },
-                  { id: 'm6', sender: 'Sarah', senderName: 'Sarah Parker', text: 'Thanks for the quick fix!', timestamp: '9:20 AM', isMe: false, status: 'read' },
-                ]
               }
         ];
     }
 
-    return contacts.map((c: any) => ({
-        id: c.phone_number || c.id,
-        name: c.name || c.phone_number || 'Unknown',
-        lastMessage: '', // No info from contacts API
-        timestamp: '',
-        unreadCount: 0,
-        avatar: c.profile_picture_url || 'https://picsum.photos/200',
-        status: 'offline', // No presence info in contacts list usually
-        messages: [] // Empty messages initially
+    // 3. Aggregate Messages from Logs
+    const allMessages: Message[] = [];
+
+    // In parallel fetch logs from all connected sessions
+    await Promise.all(connectedSessions.map(async (session) => {
+        const logs = await this.getMessageLogs(session.id);
+        logs.forEach((log: any) => {
+            // Adapt log format to Message format
+            // Assuming log structure roughly matches what we need
+            // Key assumption: log has { id, key: { remoteJid, fromMe }, messageBody, timestamp }
+            const jid = log.key?.remoteJid || log.chatId || log.to || 'unknown';
+            const isMe = log.key?.fromMe || log.fromMe || false;
+
+            // Clean JID to get phone number
+            const phoneNumber = jid.split('@')[0];
+
+            allMessages.push({
+                id: log.key?.id || log.id || Math.random().toString(),
+                sender: isMe ? 'Me' : phoneNumber,
+                senderName: isMe ? 'Me' : (contactMap.get(phoneNumber)?.name || phoneNumber),
+                text: log.messageBody || log.body || '',
+                timestamp: new Date(log.timestamp * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+                isMe: isMe,
+                status: log.status || 'sent',
+                // Additional fields
+                quotedId: log.quotedId
+            });
+        });
     }));
+
+    // 4. Group by Chat (JID/Phone)
+    const chatsMap = new Map<string, Chat>();
+
+    // Initialize chats from contacts first
+    contacts.forEach((c: any) => {
+        const id = c.phone_number;
+        chatsMap.set(id, {
+            id,
+            name: c.name || c.phone_number,
+            lastMessage: '',
+            timestamp: '',
+            unreadCount: 0,
+            avatar: c.profile_picture_url || 'https://picsum.photos/200',
+            status: 'offline',
+            messages: []
+        });
+    });
+
+    // Add messages to chats
+    allMessages.forEach(msg => {
+        const chatId = msg.isMe ? 'unknown' : msg.sender; // This is simplistic. In reality, outgoing msg also belongs to a chat.
+        // Better: We need the remoteJid from the log for BOTH incoming and outgoing.
+        // Re-parsing logic above needs to store remoteJid.
+    });
+
+    // Re-doing the message aggregation properly
+    // We need to know which chat a message belongs to.
+    // Ideally the log has `remoteJid` or `chatId`.
+
+    // Let's iterate sessions again and be more precise
+    for (const session of connectedSessions) {
+        const logs = await this.getMessageLogs(session.id);
+        for (const log of logs) {
+            const remoteJid = log.key?.remoteJid || log.chatId;
+            if (!remoteJid) continue;
+
+            const phoneNumber = remoteJid.split('@')[0];
+            const isMe = log.key?.fromMe || log.fromMe || false;
+
+            if (!chatsMap.has(phoneNumber)) {
+                // Create temp chat if contact didn't exist
+                chatsMap.set(phoneNumber, {
+                    id: phoneNumber,
+                    name: phoneNumber,
+                    lastMessage: '',
+                    timestamp: '',
+                    unreadCount: 0,
+                    avatar: 'https://picsum.photos/200',
+                    status: 'offline',
+                    messages: []
+                });
+            }
+
+            const chat = chatsMap.get(phoneNumber)!;
+            const message: Message = {
+                id: log.key?.id || log.id,
+                sender: isMe ? 'Me' : phoneNumber,
+                senderName: isMe ? 'Me' : (contactMap.get(phoneNumber)?.name || phoneNumber),
+                text: log.messageBody || log.body || (typeof log.message === 'string' ? log.message : '[Media]'),
+                timestamp: log.timestamp ? new Date(log.timestamp * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '',
+                isMe,
+                status: log.status || 'sent'
+            };
+
+            // Avoid duplicates
+            if (!chat.messages.some(m => m.id === message.id)) {
+                chat.messages.push(message);
+            }
+        }
+    }
+
+    // Finalize chats (sort messages, update last message)
+    const chats = Array.from(chatsMap.values());
+    chats.forEach(chat => {
+        chat.messages.sort((a, b) => a.timestamp.localeCompare(b.timestamp)); // Simple string sort, implies format consistency
+        if (chat.messages.length > 0) {
+            const last = chat.messages[chat.messages.length - 1];
+            chat.lastMessage = last.text || '';
+            chat.timestamp = last.timestamp;
+        }
+    });
+
+    return chats.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
   }
 
   async sendMessage(to: string, text: string): Promise<Message | null> {

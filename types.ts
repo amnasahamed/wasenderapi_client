@@ -82,3 +82,40 @@ export interface WASenderConfig {
   baseUrl: string;
   token: string;
 }
+
+// Webhook Types based on Official Documentation
+export interface MessageKey {
+  id: string;
+  fromMe: boolean;
+  remoteJid: string;
+  cleanedSenderPn?: string;
+  senderLid?: string;
+  cleanedParticipantPn?: string;
+}
+
+export interface RawMessage {
+  conversation?: string;
+  imageMessage?: any;
+  videoMessage?: any;
+  audioMessage?: any;
+  documentMessage?: any;
+  stickerMessage?: any;
+  extendedTextMessage?: {
+    text: string;
+  };
+  [key: string]: any;
+}
+
+export interface IncomingMessageData {
+  key: MessageKey;
+  messageBody: string;
+  message: RawMessage;
+}
+
+export interface WebhookPayload {
+  event: string; // e.g., "messages.received"
+  timestamp: number;
+  data: {
+    messages: IncomingMessageData;
+  };
+}

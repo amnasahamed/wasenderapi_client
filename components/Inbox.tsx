@@ -53,6 +53,7 @@ const Inbox: React.FC = () => {
   const [showInternalNotes, setShowInternalNotes] = useState(false);
   const [quotedMessage, setQuotedMessage] = useState<Message | null>(null);
   const [typingState, setTypingState] = useState<string[]>([]);
+  const [isLoadingChats, setIsLoadingChats] = useState(true);
   
   // Tag functionality state
   const [isAddingTag, setIsAddingTag] = useState(false);
@@ -65,20 +66,27 @@ const Inbox: React.FC = () => {
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const timerRef = useRef<number | null>(null);
 
+  const fetchChats = async () => {
+    setIsLoadingChats(true);
+    const chatData = await waSenderService.getChats();
+    const chatsWithTags = chatData.map(c => ({ ...c, tags: c.tags || [] }));
+    setChats(chatsWithTags);
+    setIsLoadingChats(false);
+    return chatsWithTags;
+  };
+
   useEffect(() => {
-    const fetchData = async () => {
-      const [chatData, snippetData, userData] = await Promise.all([
-        waSenderService.getChats(),
+    const initData = async () => {
+      const [chatsWithTags, snippetData, userData] = await Promise.all([
+        fetchChats(),
         waSenderService.getSnippets(),
         waSenderService.getCurrentUser()
       ]);
-      const chatsWithTags = chatData.map(c => ({ ...c, tags: c.tags || [] }));
-      setChats(chatsWithTags);
       setSnippets(snippetData);
       setCurrentUser(userData);
-      if (chatsWithTags.length > 0) setSelectedChat(chatsWithTags[0]);
+      if (chatsWithTags.length > 0 && !selectedChat) setSelectedChat(chatsWithTags[0]);
     };
-    fetchData();
+    initData();
   }, []);
 
   useEffect(() => {
@@ -246,6 +254,13 @@ const Inbox: React.FC = () => {
           <div className="flex items-center justify-between">
             <h2 className="text-xl font-bold dark:text-white">Inbox</h2>
             <div className="flex gap-1">
+              <button
+                onClick={fetchChats}
+                className={`p-2 text-gray-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-slate-900 rounded-lg transition-colors ${isLoadingChats ? 'animate-spin text-blue-600' : ''}`}
+                title="Refresh Chats"
+              >
+                <RefreshCw size={18} />
+              </button>
               <button className="p-2 text-gray-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-slate-900 rounded-lg transition-colors">
                 <Filter size={18} />
               </button>
