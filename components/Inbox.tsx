@@ -53,6 +53,7 @@ const Inbox: React.FC = () => {
   const [showInternalNotes, setShowInternalNotes] = useState(false);
   const [quotedMessage, setQuotedMessage] = useState<Message | null>(null);
   const [typingState, setTypingState] = useState<string[]>([]);
+  const [isLoadingChats, setIsLoadingChats] = useState(true);
   
   // Tag functionality state
   const [isAddingTag, setIsAddingTag] = useState(false);
@@ -64,21 +65,49 @@ const Inbox: React.FC = () => {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const timerRef = useRef<number | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const fetchChats = async () => {
+    // Only show loading on initial load or manual refresh, not on background poll
+    // But here we might want to update chats quietly
+    const chatData = await waSenderService.getChats();
+    const chatsWithTags = chatData.map(c => ({ ...c, tags: c.tags || [] }));
+    setChats(chatsWithTags);
+    setIsLoadingChats(false);
+
+    // Update selected chat if open
+    if (selectedChat) {
+        const updatedSelected = chatsWithTags.find(c => c.id === selectedChat.id);
+        if (updatedSelected) {
+            // Merge messages to avoid full re-render flickering if possible, or just replace
+            // For now replace to ensure new messages show up
+            setSelectedChat(updatedSelected);
+        }
+    }
+
+    return chatsWithTags;
+  };
 
   useEffect(() => {
-    const fetchData = async () => {
-      const [chatData, snippetData, userData] = await Promise.all([
-        waSenderService.getChats(),
+    const initData = async () => {
+      setIsLoadingChats(true);
+      const [chatsWithTags, snippetData, userData] = await Promise.all([
+        fetchChats(),
         waSenderService.getSnippets(),
         waSenderService.getCurrentUser()
       ]);
-      const chatsWithTags = chatData.map(c => ({ ...c, tags: c.tags || [] }));
-      setChats(chatsWithTags);
       setSnippets(snippetData);
       setCurrentUser(userData);
-      if (chatsWithTags.length > 0) setSelectedChat(chatsWithTags[0]);
+      if (chatsWithTags.length > 0 && !selectedChat) setSelectedChat(chatsWithTags[0]);
     };
-    fetchData();
+    initData();
+
+    // Poll for new messages every 15 seconds
+    const intervalId = setInterval(() => {
+        fetchChats();
+    }, 15000);
+
+    return () => clearInterval(intervalId);
   }, []);
 
   useEffect(() => {
@@ -112,7 +141,7 @@ const Inbox: React.FC = () => {
     }
   };
 
-  const handleSendMessage = (content?: { text?: string, audioUrl?: string, isInternal?: boolean }) => {
+  const handleSendMessage = async (content?: { text?: string, audioUrl?: string, isInternal?: boolean, mediaType?: 'image'|'video'|'audio'|'document' }) => {
     if (!selectedChat) return;
     
     if (editingMessage) {
@@ -123,14 +152,18 @@ const Inbox: React.FC = () => {
       const updatedChat = { ...selectedChat, messages: updatedMessages };
       setChats(chats.map(c => c.id === selectedChat.id ? updatedChat : c));
       setSelectedChat(updatedChat);
+
+      await waSenderService.editMessage(editingMessage.id, inputText);
+
       setEditingMessage(null);
     } else {
       // Create new message logic
+      const textToSend = content?.text || inputText;
       const newMessage: Message = {
         id: Date.now().toString(),
         sender: 'Me',
         senderName: currentUser?.name || 'Me',
-        text: content?.text || inputText,
+        text: textToSend,
         audioUrl: content?.audioUrl,
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         isMe: true,
@@ -146,6 +179,11 @@ const Inbox: React.FC = () => {
 
       setChats(chats.map(c => c.id === selectedChat.id ? updatedChat : c));
       setSelectedChat(updatedChat);
+
+      // Send via API if it's a text message or media and not internal
+      if (!content?.isInternal) {
+          await waSenderService.sendMessage(selectedChat.id, textToSend, content?.audioUrl, content?.mediaType);
+      }
     }
 
     setInputText('');
@@ -154,19 +192,40 @@ const Inbox: React.FC = () => {
     setQuotedMessage(null);
   };
 
-  const deleteMessage = (msgId: string) => {
+  const deleteMessage = async (msgId: string) => {
     if (!selectedChat) return;
     if (confirm('Delete message for everyone?')) {
       const updatedMessages = selectedChat.messages.filter(m => m.id !== msgId);
       const updatedChat = { ...selectedChat, messages: updatedMessages };
       setChats(chats.map(c => c.id === selectedChat.id ? updatedChat : c));
       setSelectedChat(updatedChat);
+      await waSenderService.deleteMessage(msgId);
     }
   };
 
   const startEditMessage = (msg: Message) => {
     setEditingMessage(msg);
     setInputText(msg.text || '');
+  };
+
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+
+      // Upload media
+      const url = await waSenderService.uploadMedia(file);
+      if (url) {
+          let type: 'image'|'video'|'audio'|'document' = 'document';
+          if (file.type.startsWith('image/')) type = 'image';
+          if (file.type.startsWith('video/')) type = 'video';
+          if (file.type.startsWith('audio/')) type = 'audio';
+
+          handleSendMessage({
+              text: file.name, // Caption
+              audioUrl: type === 'audio' ? url : undefined,
+              mediaType: type
+          });
+      }
   };
 
   const handleAddTag = () => {
@@ -200,13 +259,18 @@ const Inbox: React.FC = () => {
       recorder.onstop = async () => {
         const blob = new Blob(chunks, { type: 'audio/ogg; codecs=opus' });
         const audioUrl = URL.createObjectURL(blob);
-        const reader = new FileReader();
-        reader.readAsDataURL(blob);
-        reader.onloadend = async () => {
-           const base64data = (reader.result as string).split(',')[1];
-           const transcription = await geminiService.transcribeAudio(base64data);
-           handleSendMessage({ audioUrl, text: transcription });
-        };
+
+        // Upload audio blob as file
+        const file = new File([blob], "voice_note.ogg", { type: "audio/ogg" });
+        const uploadedUrl = await waSenderService.uploadMedia(file);
+
+        if (uploadedUrl) {
+             handleSendMessage({ audioUrl: uploadedUrl, text: "", mediaType: 'audio' });
+        } else {
+            // Fallback to local URL if upload fails (visual only)
+             handleSendMessage({ audioUrl, text: "Voice Note (Upload Failed)", mediaType: 'audio' });
+        }
+
         stream.getTracks().forEach(track => track.stop());
       };
       recorder.start();
@@ -234,12 +298,26 @@ const Inbox: React.FC = () => {
 
   return (
     <div className="h-full flex flex-col md:flex-row bg-white dark:bg-slate-950 overflow-hidden">
+      <input
+        type="file"
+        ref={fileInputRef}
+        className="hidden"
+        onChange={handleFileUpload}
+      />
+
       {/* Sidebar List */}
       <div className="w-full md:w-80 lg:w-96 border-r border-gray-200 dark:border-slate-900 flex flex-col shrink-0">
         <div className="p-4 border-b border-gray-200 dark:border-slate-900 space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="text-xl font-bold dark:text-white">Inbox</h2>
             <div className="flex gap-1">
+              <button
+                onClick={() => fetchChats()}
+                className={`p-2 text-gray-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-slate-900 rounded-lg transition-colors ${isLoadingChats ? 'animate-spin text-blue-600' : ''}`}
+                title="Refresh Chats"
+              >
+                <RefreshCw size={18} />
+              </button>
               <button className="p-2 text-gray-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-slate-900 rounded-lg transition-colors">
                 <Filter size={18} />
               </button>
@@ -398,6 +476,12 @@ const Inbox: React.FC = () => {
                   <>
                     <div className="flex-1 bg-gray-100 dark:bg-slate-900 rounded-2xl px-4 py-2.5 flex items-center gap-3 border border-transparent focus-within:border-blue-500/50 transition-all">
                       <button className="text-gray-400 hover:text-gray-600 transition-colors"><Smile size={20} /></button>
+                      <button
+                        onClick={() => fileInputRef.current?.click()}
+                        className={`text-gray-400 hover:text-blue-600 transition-colors`}
+                      >
+                        <Paperclip size={20} />
+                      </button>
                       <button 
                         onClick={() => setIsSnippetsOpen(!isSnippetsOpen)}
                         className={`text-gray-400 hover:text-blue-600 transition-colors ${isSnippetsOpen ? 'text-blue-600' : ''}`}
@@ -420,6 +504,12 @@ const Inbox: React.FC = () => {
                       className="bg-blue-600 p-2.5 text-white rounded-full hover:bg-blue-700 disabled:opacity-50 transition-all shadow-lg"
                     >
                       {editingMessage ? <CheckCircle size={20} /> : <Send size={20} />}
+                    </button>
+                    <button
+                        onClick={startRecording}
+                        className="bg-gray-100 dark:bg-slate-900 p-2.5 text-gray-500 dark:text-slate-400 rounded-full hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 transition-all"
+                    >
+                        <Mic size={20} />
                     </button>
                   </>
                 ) : (

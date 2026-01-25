@@ -25,6 +25,10 @@ const Settings: React.FC = () => {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [tone, setTone] = useState(50);
   
+  // API Config State
+  const [apiUrl, setApiUrl] = useState('https://wasenderapi.com/api');
+  const [apiToken, setApiToken] = useState('');
+
   // Snippet Modal State
   const [isSnippetModalOpen, setIsSnippetModalOpen] = useState(false);
   const [editingSnippet, setEditingSnippet] = useState<Partial<Snippet> | null>(null);
@@ -36,11 +40,32 @@ const Settings: React.FC = () => {
     ]);
     setSnippets(snippetData);
     setCurrentUser(userData);
+
+    const saved = localStorage.getItem('wasender_config');
+    if (saved) {
+        try {
+            const config = JSON.parse(saved);
+            if (config.baseUrl) setApiUrl(config.baseUrl);
+            if (config.token) setApiToken(config.token);
+        } catch (e) {
+            console.error("Error parsing saved config", e);
+        }
+    }
   };
 
   useEffect(() => {
     fetchData();
   }, []);
+
+  const handleSaveSettings = () => {
+    if (activeTab === 'api') {
+        waSenderService.setCredentials(apiUrl, apiToken);
+        alert('API Credentials Saved!');
+        // Ideally show a toast notification instead of alert
+    } else {
+        alert('Settings Saved!');
+    }
+  };
 
   const handleSaveSnippet = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -190,11 +215,22 @@ const Settings: React.FC = () => {
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 <div className="space-y-2">
                   <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest">API Endpoint</label>
-                  <input type="text" defaultValue="https://wasenderapi.com/api" className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl px-5 py-3 text-sm dark:text-white focus:ring-2 focus:ring-blue-500 outline-none" />
+                  <input
+                    type="text"
+                    value={apiUrl}
+                    onChange={(e) => setApiUrl(e.target.value)}
+                    className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl px-5 py-3 text-sm dark:text-white focus:ring-2 focus:ring-blue-500 outline-none"
+                  />
                 </div>
                 <div className="space-y-2">
                   <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest">Security Token</label>
-                  <input type="password" defaultValue="••••••••••••••••" className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl px-5 py-3 text-sm dark:text-white focus:ring-2 focus:ring-blue-500 outline-none" />
+                  <input
+                    type="password"
+                    value={apiToken}
+                    onChange={(e) => setApiToken(e.target.value)}
+                    placeholder="Enter your Bearer Token"
+                    className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl px-5 py-3 text-sm dark:text-white focus:ring-2 focus:ring-blue-500 outline-none"
+                  />
                 </div>
               </div>
            </section>
@@ -202,7 +238,10 @@ const Settings: React.FC = () => {
 
         <div className="flex flex-col sm:flex-row justify-end gap-3 pt-6 border-t border-gray-100 dark:border-slate-900">
           <button className="px-10 py-3.5 rounded-2xl text-sm font-bold text-gray-600 dark:text-slate-400 hover:bg-gray-100 dark:hover:bg-slate-900 transition-all">Discard</button>
-          <button className="flex items-center justify-center gap-2 bg-blue-600 text-white px-12 py-3.5 rounded-2xl text-sm font-black hover:bg-blue-700 transition-all shadow-xl shadow-blue-200 dark:shadow-none">
+          <button
+            onClick={handleSaveSettings}
+            className="flex items-center justify-center gap-2 bg-blue-600 text-white px-12 py-3.5 rounded-2xl text-sm font-black hover:bg-blue-700 transition-all shadow-xl shadow-blue-200 dark:shadow-none"
+          >
             <Save size={20} />
             Save Changes
           </button>
