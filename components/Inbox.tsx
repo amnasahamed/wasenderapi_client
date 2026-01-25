@@ -112,7 +112,7 @@ const Inbox: React.FC = () => {
     }
   };
 
-  const handleSendMessage = (content?: { text?: string, audioUrl?: string, isInternal?: boolean }) => {
+  const handleSendMessage = async (content?: { text?: string, audioUrl?: string, isInternal?: boolean }) => {
     if (!selectedChat) return;
     
     if (editingMessage) {
@@ -126,11 +126,12 @@ const Inbox: React.FC = () => {
       setEditingMessage(null);
     } else {
       // Create new message logic
+      const textToSend = content?.text || inputText;
       const newMessage: Message = {
         id: Date.now().toString(),
         sender: 'Me',
         senderName: currentUser?.name || 'Me',
-        text: content?.text || inputText,
+        text: textToSend,
         audioUrl: content?.audioUrl,
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         isMe: true,
@@ -146,6 +147,11 @@ const Inbox: React.FC = () => {
 
       setChats(chats.map(c => c.id === selectedChat.id ? updatedChat : c));
       setSelectedChat(updatedChat);
+
+      // Send via API if it's a text message and not internal
+      if (!content?.isInternal && !content?.audioUrl && textToSend) {
+        await waSenderService.sendMessage(selectedChat.id, textToSend);
+      }
     }
 
     setInputText('');

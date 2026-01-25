@@ -59,6 +59,16 @@ const Sessions: React.FC = () => {
 
   const isAdmin = currentUser?.role === UserRole.ADMIN;
 
+  const handleCreateSession = async () => {
+      const name = prompt("Enter session name (e.g. Sales Team):");
+      if (name) {
+          setLoading(true);
+          await waSenderService.createSession(name);
+          await fetchData();
+          setLoading(false);
+      }
+  };
+
   const handleAction = async (type: 'connect' | 'disconnect' | 'restart' | 'delete', session: Session) => {
     if (type === 'disconnect' || type === 'delete') {
       setConfirmModal({
@@ -85,16 +95,22 @@ const Sessions: React.FC = () => {
 
   const executeAction = async (type: string, id: string) => {
     setProcessingId(id);
-    // Simulate API delay
-    await new Promise(resolve => setTimeout(resolve, 1500));
     
-    if (type === 'delete') {
-      // In a real app we'd call an actual delete endpoint
-      setSessions(prev => prev.filter(s => s.id !== id));
-    } else {
-      const status: Session['status'] = type === 'disconnect' ? 'disconnected' : 'connected';
-      await waSenderService.updateSession(id, { status });
-      await fetchData();
+    try {
+        if (type === 'delete') {
+            await waSenderService.deleteSession(id);
+        } else if (type === 'disconnect') {
+            await waSenderService.disconnectSession(id);
+        } else if (type === 'connect') {
+            await waSenderService.connectSession(id);
+        } else if (type === 'restart') {
+            await waSenderService.restartSession(id);
+        }
+
+        await fetchData();
+    } catch (error) {
+        console.error("Action failed", error);
+        alert("Action failed. Please check console and API settings.");
     }
 
     setProcessingId(null);
@@ -111,7 +127,10 @@ const Sessions: React.FC = () => {
           <p className="text-gray-500 dark:text-slate-400 text-sm">Monitor and control your WhatsApp API instances.</p>
         </div>
         {isAdmin && (
-          <button className="flex items-center gap-2 bg-blue-600 text-white px-6 py-3 rounded-2xl text-sm font-black hover:bg-blue-700 transition-all shadow-xl shadow-blue-200 dark:shadow-none">
+          <button
+            onClick={handleCreateSession}
+            className="flex items-center gap-2 bg-blue-600 text-white px-6 py-3 rounded-2xl text-sm font-black hover:bg-blue-700 transition-all shadow-xl shadow-blue-200 dark:shadow-none"
+          >
             <Plus size={20} />
             Provision New Node
           </button>

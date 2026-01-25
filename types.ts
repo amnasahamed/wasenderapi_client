@@ -77,3 +77,8 @@ export enum AppRoute {
   CONTACTS = 'contacts',
   SETTINGS = 'settings'
 }
+
+export interface WASenderConfig {
+  baseUrl: string;
+  token: string;
+}
