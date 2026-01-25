@@ -1,0 +1,8 @@
+{
+  "name": "WASender Dashboard & Team Inbox",
+  "description": "A professional WhatsApp management dashboard and team inbox powered by WASenderAPI and Gemini AI for smart messaging.",
+  "requestFramePermissions": [
+    "camera",
+    "microphone"
+  ]
+}
