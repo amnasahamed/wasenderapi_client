@@ -18,12 +18,15 @@ import {
   Command,
   HelpCircle
 } from 'lucide-react';
-import Dashboard from './components/Dashboard';
-import Inbox from './components/Inbox';
-import Sessions from './components/Sessions';
-import Contacts from './components/Contacts';
-import Settings from './components/Settings';
 import { AppRoute } from './types';
+
+// Optimization: Lazy load route components to reduce initial bundle size.
+// Each component will be loaded in a separate chunk only when visited.
+const Dashboard = React.lazy(() => import('./components/Dashboard'));
+const Inbox = React.lazy(() => import('./components/Inbox'));
+const Sessions = React.lazy(() => import('./components/Sessions'));
+const Contacts = React.lazy(() => import('./components/Contacts'));
+const Settings = React.lazy(() => import('./components/Settings'));
 
 const SidebarLink = ({ to, icon: Icon, label, active }: { to: string, icon: any, label: string, active: boolean }) => (
   <Link
@@ -38,6 +41,12 @@ const SidebarLink = ({ to, icon: Icon, label, active }: { to: string, icon: any,
     <span className="font-medium">{label}</span>
     {active && <ChevronRight size={16} className="ml-auto" />}
   </Link>
+);
+
+const LoadingFallback = () => (
+  <div className="flex items-center justify-center h-full min-h-[50vh]">
+    <div className="w-8 h-8 border-4 border-blue-600 border-t-transparent rounded-full animate-spin"></div>
+  </div>
 );
 
 const Layout = ({ children, darkMode, toggleDarkMode }: { children?: React.ReactNode, darkMode: boolean, toggleDarkMode: () => void }) => {
@@ -211,15 +220,17 @@ const App: React.FC = () => {
   return (
     <Router>
       <Layout darkMode={darkMode} toggleDarkMode={() => setDarkMode(!darkMode)}>
-        <Routes>
-          <Route path="/" element={<Navigate to="/dashboard" replace />} />
-          <Route path="/dashboard" element={<Dashboard />} />
-          <Route path="/inbox" element={<Inbox />} />
-          <Route path="/sessions" element={<Sessions />} />
-          <Route path="/contacts" element={<Contacts />} />
-          <Route path="/settings" element={<Settings />} />
-          <Route path="*" element={<div className="p-8 text-center dark:text-white">Page Coming Soon</div>} />
-        </Routes>
+        <React.Suspense fallback={<LoadingFallback />}>
+          <Routes>
+            <Route path="/" element={<Navigate to="/dashboard" replace />} />
+            <Route path="/dashboard" element={<Dashboard />} />
+            <Route path="/inbox" element={<Inbox />} />
+            <Route path="/sessions" element={<Sessions />} />
+            <Route path="/contacts" element={<Contacts />} />
+            <Route path="/settings" element={<Settings />} />
+            <Route path="*" element={<div className="p-8 text-center dark:text-white">Page Coming Soon</div>} />
+          </Routes>
+        </React.Suspense>
       </Layout>
     </Router>
   );
