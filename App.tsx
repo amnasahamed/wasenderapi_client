@@ -1,5 +1,5 @@
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense } from 'react';
 import { HashRouter as Router, Routes, Route, Navigate, Link, useLocation } from 'react-router-dom';
 import { 
   LayoutDashboard, 
@@ -18,12 +18,14 @@ import {
   Command,
   HelpCircle
 } from 'lucide-react';
-import Dashboard from './components/Dashboard';
-import Inbox from './components/Inbox';
-import Sessions from './components/Sessions';
-import Contacts from './components/Contacts';
-import Settings from './components/Settings';
+import PageLoader from './components/PageLoader';
 import { AppRoute } from './types';
+
+const Dashboard = React.lazy(() => import('./components/Dashboard'));
+const Inbox = React.lazy(() => import('./components/Inbox'));
+const Sessions = React.lazy(() => import('./components/Sessions'));
+const Contacts = React.lazy(() => import('./components/Contacts'));
+const Settings = React.lazy(() => import('./components/Settings'));
 
 const SidebarLink = ({ to, icon: Icon, label, active }: { to: string, icon: any, label: string, active: boolean }) => (
   <Link
@@ -211,15 +213,17 @@ const App: React.FC = () => {
   return (
     <Router>
       <Layout darkMode={darkMode} toggleDarkMode={() => setDarkMode(!darkMode)}>
-        <Routes>
-          <Route path="/" element={<Navigate to="/dashboard" replace />} />
-          <Route path="/dashboard" element={<Dashboard />} />
-          <Route path="/inbox" element={<Inbox />} />
-          <Route path="/sessions" element={<Sessions />} />
-          <Route path="/contacts" element={<Contacts />} />
-          <Route path="/settings" element={<Settings />} />
-          <Route path="*" element={<div className="p-8 text-center dark:text-white">Page Coming Soon</div>} />
-        </Routes>
+        <Suspense fallback={<PageLoader />}>
+          <Routes>
+            <Route path="/" element={<Navigate to="/dashboard" replace />} />
+            <Route path="/dashboard" element={<Dashboard />} />
+            <Route path="/inbox" element={<Inbox />} />
+            <Route path="/sessions" element={<Sessions />} />
+            <Route path="/contacts" element={<Contacts />} />
+            <Route path="/settings" element={<Settings />} />
+            <Route path="*" element={<div className="p-8 text-center dark:text-white">Page Coming Soon</div>} />
+          </Routes>
+        </Suspense>
       </Layout>
     </Router>
   );
