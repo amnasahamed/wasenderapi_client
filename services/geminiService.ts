@@ -1,7 +1,9 @@
 import { GoogleGenAI, Type } from "@google/genai";
 import { Message } from "../types";
 
-const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
+// Use a fallback key to prevent crashes during development or when environment variables are missing
+const apiKey = process.env.API_KEY || 'dummy_key_to_prevent_crash';
+const ai = new GoogleGenAI({ apiKey });
 
 export const geminiService = {
   async suggestReply(messages: Message[]): Promise<string[]> {
