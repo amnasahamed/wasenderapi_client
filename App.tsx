@@ -1,5 +1,5 @@
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense, lazy } from 'react';
 import { HashRouter as Router, Routes, Route, Navigate, Link, useLocation } from 'react-router-dom';
 import { 
   LayoutDashboard, 
@@ -18,12 +18,22 @@ import {
   Command,
   HelpCircle
 } from 'lucide-react';
-import Dashboard from './components/Dashboard';
-import Inbox from './components/Inbox';
-import Sessions from './components/Sessions';
-import Contacts from './components/Contacts';
-import Settings from './components/Settings';
 import { AppRoute } from './types';
+
+const Dashboard = lazy(() => import('./components/Dashboard'));
+const Inbox = lazy(() => import('./components/Inbox'));
+const Sessions = lazy(() => import('./components/Sessions'));
+const Contacts = lazy(() => import('./components/Contacts'));
+const Settings = lazy(() => import('./components/Settings'));
+
+const PageLoader = () => (
+  <div className="flex items-center justify-center h-full w-full min-h-[400px]">
+    <div className="relative w-12 h-12">
+      <div className="absolute top-0 left-0 w-full h-full border-4 border-gray-200 dark:border-slate-800 rounded-full"></div>
+      <div className="absolute top-0 left-0 w-full h-full border-4 border-blue-600 rounded-full border-t-transparent animate-spin"></div>
+    </div>
+  </div>
+);
 
 const SidebarLink = ({ to, icon: Icon, label, active }: { to: string, icon: any, label: string, active: boolean }) => (
   <Link
@@ -211,15 +221,17 @@ const App: React.FC = () => {
   return (
     <Router>
       <Layout darkMode={darkMode} toggleDarkMode={() => setDarkMode(!darkMode)}>
-        <Routes>
-          <Route path="/" element={<Navigate to="/dashboard" replace />} />
-          <Route path="/dashboard" element={<Dashboard />} />
-          <Route path="/inbox" element={<Inbox />} />
-          <Route path="/sessions" element={<Sessions />} />
-          <Route path="/contacts" element={<Contacts />} />
-          <Route path="/settings" element={<Settings />} />
-          <Route path="*" element={<div className="p-8 text-center dark:text-white">Page Coming Soon</div>} />
-        </Routes>
+        <Suspense fallback={<PageLoader />}>
+          <Routes>
+            <Route path="/" element={<Navigate to="/dashboard" replace />} />
+            <Route path="/dashboard" element={<Dashboard />} />
+            <Route path="/inbox" element={<Inbox />} />
+            <Route path="/sessions" element={<Sessions />} />
+            <Route path="/contacts" element={<Contacts />} />
+            <Route path="/settings" element={<Settings />} />
+            <Route path="*" element={<div className="p-8 text-center dark:text-white">Page Coming Soon</div>} />
+          </Routes>
+        </Suspense>
       </Layout>
     </Router>
   );
