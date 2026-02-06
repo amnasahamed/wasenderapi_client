@@ -1,5 +1,7 @@
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import ChatListItem from './ChatListItem';
+import MessageItem from './MessageItem';
 import { 
   Search, 
   Send, 
@@ -38,6 +40,8 @@ import { waSenderService } from '../services/waSenderService';
 import { geminiService } from '../services/geminiService';
 import { Chat, Message, Snippet, User, UserRole } from '../types';
 
+// Optimized: Using memoized components (ChatListItem, MessageItem) prevents unnecessary re-renders
+// of the entire list when typing in the input field, which updates the 'inputText' state frequently.
 const Inbox: React.FC = () => {
   const [chats, setChats] = useState<Chat[]>([]);
   const [selectedChat, setSelectedChat] = useState<Chat | null>(null);
@@ -98,6 +102,13 @@ const Inbox: React.FC = () => {
     setSelectedChat(prev => prev ? { ...prev, sentiment } : null);
   };
 
+  const handleChatSelect = useCallback((chat: Chat) => {
+    setSelectedChat(chat);
+    setChatSummary(null);
+    setAiSuggestions([]);
+    setShowInternalNotes(false);
+  }, []);
+
   const summarizeChat = async () => {
     if (!selectedChat) return;
     setIsAiLoading(true);
@@ -154,7 +165,7 @@ const Inbox: React.FC = () => {
     setQuotedMessage(null);
   };
 
-  const deleteMessage = (msgId: string) => {
+  const deleteMessage = useCallback((msgId: string) => {
     if (!selectedChat) return;
     if (confirm('Delete message for everyone?')) {
       const updatedMessages = selectedChat.messages.filter(m => m.id !== msgId);
@@ -162,12 +173,12 @@ const Inbox: React.FC = () => {
       setChats(chats.map(c => c.id === selectedChat.id ? updatedChat : c));
       setSelectedChat(updatedChat);
     }
-  };
+  }, [selectedChat, chats]);
 
-  const startEditMessage = (msg: Message) => {
+  const startEditMessage = useCallback((msg: Message) => {
     setEditingMessage(msg);
     setInputText(msg.text || '');
-  };
+  }, []);
 
   const handleAddTag = () => {
     if (!selectedChat || !newTagInput.trim()) return;
@@ -257,32 +268,12 @@ const Inbox: React.FC = () => {
 
         <div className="flex-1 overflow-y-auto custom-scrollbar">
           {chats.map(chat => (
-            <button 
+            <ChatListItem
               key={chat.id}
-              onClick={() => {
-                setSelectedChat(chat);
-                setChatSummary(null);
-                setAiSuggestions([]);
-                setShowInternalNotes(false);
-              }}
-              className={`w-full flex items-center gap-4 p-4 transition-all hover:bg-gray-50 dark:hover:bg-slate-900/50 text-left border-b border-gray-50 dark:border-slate-900 ${
-                selectedChat?.id === chat.id ? 'bg-blue-50/50 dark:bg-blue-900/10 border-r-4 border-r-blue-600' : ''
-              }`}
-            >
-              <div className="relative shrink-0">
-                <img src={chat.avatar} alt={chat.name} className="w-12 h-12 rounded-full border border-gray-100 dark:border-slate-800" />
-                <div className={`absolute bottom-0 right-0 w-3 h-3 rounded-full border-2 border-white dark:border-slate-950 ${
-                  chat.status === 'online' ? 'bg-green-500' : 'bg-gray-300'
-                }`}></div>
-              </div>
-              <div className="flex-1 min-w-0">
-                <div className="flex justify-between items-start mb-0.5">
-                  <h3 className="text-sm font-bold truncate text-gray-900 dark:text-white">{chat.name}</h3>
-                  <span className="text-[10px] text-gray-400 font-medium">{chat.timestamp}</span>
-                </div>
-                <p className="text-xs text-gray-500 dark:text-slate-400 truncate leading-relaxed flex-1">{chat.lastMessage}</p>
-              </div>
-            </button>
+              chat={chat}
+              isSelected={selectedChat?.id === chat.id}
+              onClick={handleChatSelect}
+            />
           ))}
         </div>
       </div>
@@ -337,48 +328,12 @@ const Inbox: React.FC = () => {
             {/* Messages Area */}
             <div className="flex-1 overflow-y-auto p-6 bg-[#f0f2f5] dark:bg-slate-900 custom-scrollbar space-y-4">
               {selectedChat.messages.map((msg) => (
-                <div key={msg.id} className={`flex ${msg.isMe ? 'justify-end' : 'justify-start'} group`}>
-                  <div className={`max-w-[80%] md:max-w-[70%] p-3 rounded-2xl shadow-sm relative transition-all ${
-                    msg.isMe 
-                      ? 'bg-blue-600 text-white rounded-tr-none' 
-                      : 'bg-white dark:bg-slate-800 text-gray-800 dark:text-slate-100 rounded-tl-none border border-gray-100 dark:border-slate-700'
-                  }`}>
-                    {/* Message Actions */}
-                    {msg.isMe && (
-                      <div className="absolute -left-12 top-0 flex flex-col gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                         <button onClick={() => startEditMessage(msg)} className="p-2 bg-white dark:bg-slate-800 border border-gray-100 dark:border-slate-700 rounded-full text-slate-400 hover:text-blue-600 shadow-sm">
-                           <Edit2 size={12} />
-                         </button>
-                         <button onClick={() => deleteMessage(msg.id)} className="p-2 bg-white dark:bg-slate-800 border border-gray-100 dark:border-slate-700 rounded-full text-slate-400 hover:text-red-600 shadow-sm">
-                           <Trash2 size={12} />
-                         </button>
-                      </div>
-                    )}
-                    
-                    {msg.audioUrl ? (
-                      <div className="flex flex-col gap-2 min-w-[200px]">
-                        <div className="flex items-center gap-3 py-1">
-                          <button className={`w-10 h-10 rounded-full flex items-center justify-center ${msg.isMe ? 'bg-blue-500' : 'bg-blue-100 dark:bg-blue-900/40 text-blue-600'}`}>
-                            <Play size={16} fill="currentColor" />
-                          </button>
-                          <div className="flex-1 flex items-center gap-0.5 h-6">
-                             {[...Array(12)].map((_, i) => (
-                               <div key={i} className="waveform-bar h-2 bg-current opacity-40"></div>
-                             ))}
-                          </div>
-                        </div>
-                      </div>
-                    ) : (
-                      <p className="text-sm leading-relaxed whitespace-pre-wrap">{msg.text}</p>
-                    )}
-                    <div className="flex items-center justify-end gap-2 mt-1.5">
-                      <span className={`text-[9px] uppercase font-bold ${msg.isMe ? 'text-blue-200' : 'text-gray-400'}`}>
-                        {msg.timestamp}
-                      </span>
-                      {msg.isMe && <CheckCircle size={10} className="text-blue-200" />}
-                    </div>
-                  </div>
-                </div>
+                <MessageItem
+                  key={msg.id}
+                  msg={msg}
+                  onEdit={startEditMessage}
+                  onDelete={deleteMessage}
+                />
               ))}
               <div ref={messagesEndRef} />
             </div>
