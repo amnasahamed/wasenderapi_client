@@ -43,7 +43,7 @@ const Sessions: React.FC = () => {
 
   const [processingId, setProcessingId] = useState<string | null>(null);
 
-  const fetchData = async () => {
+  const fetchInitialData = async () => {
     const [sessData, userData] = await Promise.all([
       waSenderService.getSessions(),
       waSenderService.getCurrentUser()
@@ -53,8 +53,13 @@ const Sessions: React.FC = () => {
     setLoading(false);
   };
 
+  const fetchSessions = async () => {
+    const sessData = await waSenderService.getSessions();
+    setSessions(sessData);
+  };
+
   useEffect(() => {
-    fetchData();
+    fetchInitialData();
   }, []);
 
   const isAdmin = currentUser?.role === UserRole.ADMIN;
@@ -78,7 +83,7 @@ const Sessions: React.FC = () => {
     if (!renameModal) return;
     setProcessingId(renameModal.sessionId);
     await waSenderService.updateSession(renameModal.sessionId, { name: renameModal.name });
-    await fetchData();
+    await fetchSessions();
     setProcessingId(null);
     setRenameModal(null);
   };
@@ -94,7 +99,7 @@ const Sessions: React.FC = () => {
     } else {
       const status: Session['status'] = type === 'disconnect' ? 'disconnected' : 'connected';
       await waSenderService.updateSession(id, { status });
-      await fetchData();
+      await fetchSessions();
     }
 
     setProcessingId(null);
